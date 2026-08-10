@@ -1,6 +1,14 @@
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
+import {
+  AnnotationLayerBuilder,
+  EventBus,
+  PDFFindController,
+  SimpleLinkService,
+  TextLayerBuilder,
+} from 'pdfjs-dist/web/pdf_viewer.mjs';
 import { CropSettings, ReadingTheme } from '../types';
+import { PdfTextHighlighter } from '../utils/pdfTextHighlighter';
 
 interface PageCanvasProps {
   pdfDoc: PDFDocumentProxy;
@@ -18,6 +26,12 @@ interface PageCanvasProps {
   fitContainerHeight?: number;
   renderDpr?: number;
   onEffectiveZoomChange?: (scale: number) => void;
+}
+
+interface UserHighlight {
+  id: string;
+  text: string;
+  rects: Array<{ x: number; y: number; width: number; height: number }>;
 }
 
 export const PageCanvas: React.FC<PageCanvasProps> = ({
@@ -39,10 +53,90 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const textLayerRef = useRef<HTMLDivElement>(null);
+  const annotationLayerRef = useRef<HTMLDivElement>(null);
   const [pageProxy, setPageProxy] = useState<PDFPageProxy | null>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>({ width: 600, height: 800 });
   const [isRendering, setIsRendering] = useState(false);
   const [isRendered, setIsRendered] = useState(false);
+  const [highlights, setHighlights] = useState<UserHighlight[]>([]);
+  const [selectionRects, setSelectionRects] = useState<UserHighlight['rects']>([]);
+  const [pendingHighlight, setPendingHighlight] = useState<{
+    text: string;
+    x: number;
+    y: number;
+    rects: UserHighlight['rects'];
+  } | null>(null);
+  const highlightStorageKey = `paperfocus-highlights:${pdfDoc.fingerprints?.[0] || 'document'}:${pageNumber}`;
+
+  useEffect(() => {
+    try {
+      setHighlights(JSON.parse(localStorage.getItem(highlightStorageKey) || '[]'));
+    } catch {
+      setHighlights([]);
+    }
+    setPendingHighlight(null);
+  }, [highlightStorageKey]);
+
+  const persistHighlights = (next: UserHighlight[]) => {
+    setHighlights(next);
+    localStorage.setItem(highlightStorageKey, JSON.stringify(next));
+  };
+
+  const handleTextSelection = () => {
+    const host = textLayerRef.current;
+    const selection = document.getSelection();
+    if (!host || !selection || selection.isCollapsed || selection.rangeCount === 0) {
+      setPendingHighlight(null);
+      setSelectionRects([]);
+      return;
+    }
+    const range = selection.getRangeAt(0);
+    if (!host.contains(range.commonAncestorContainer)) return;
+
+    const hostRect = host.getBoundingClientRect();
+    const rects = Array.from(range.getClientRects())
+      .filter((rect) => rect.width > 1 && rect.height > 1)
+      .map((rect) => ({
+        x: (rect.left - hostRect.left) / effectiveZoomScale,
+        y: (rect.top - hostRect.top) / effectiveZoomScale,
+        width: rect.width / effectiveZoomScale,
+        height: rect.height / effectiveZoomScale,
+      }));
+    if (!rects.length) return;
+    setSelectionRects(rects);
+    const lastRect = rects.at(-1)!;
+    setPendingHighlight({
+      text: selection.toString().replaceAll('\u0000', '').normalize('NFC'),
+      x: Math.min(dimensions.width - 72 / effectiveZoomScale, lastRect.x + lastRect.width),
+      y: lastRect.y + lastRect.height,
+      rects,
+    });
+  };
+
+  useEffect(() => {
+    let frame = 0;
+    const updateSelection = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(handleTextSelection);
+    };
+    document.addEventListener('selectionchange', updateSelection);
+    return () => {
+      document.removeEventListener('selectionchange', updateSelection);
+      cancelAnimationFrame(frame);
+    };
+  });
+
+  const addPendingHighlight = () => {
+    if (!pendingHighlight) return;
+    persistHighlights([
+      ...highlights,
+      { id: crypto.randomUUID(), text: pendingHighlight.text, rects: pendingHighlight.rects },
+    ]);
+    document.getSelection()?.removeAllRanges();
+    setSelectionRects([]);
+    setPendingHighlight(null);
+  };
 
   // Active crop margins for this specific page (handles odd/even asymmetry)
   const activeCrop = useMemo(() => {
@@ -119,6 +213,84 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   useEffect(() => {
     onEffectiveZoomChange?.(effectiveZoomScale);
   }, [effectiveZoomScale, onEffectiveZoomChange]);
+
+  const viewerServices = useMemo(() => {
+    const eventBus = new EventBus();
+    const linkService = new SimpleLinkService({ eventBus });
+    linkService.setDocument(pdfDoc);
+    const findController = new PDFFindController({ eventBus, linkService });
+    findController.setDocument(pdfDoc);
+    return { eventBus, linkService, findController };
+  }, [pdfDoc]);
+
+  // PDF.js Viewer text layer: mature cross-line selection/copy plus find highlighting.
+  useEffect(() => {
+    const host = textLayerRef.current;
+    if (!pageProxy || !host || !isVisibleInViewport) return;
+
+    let cancelled = false;
+    host.replaceChildren();
+    const highlighter = new PdfTextHighlighter(
+      viewerServices.findController,
+      viewerServices.eventBus,
+      pageNumber - 1
+    );
+    const textLayer = new TextLayerBuilder({
+      pdfPage: pageProxy,
+      highlighter: highlighter as never,
+      enablePermissions: false,
+      onAppend: (layer: HTMLDivElement) => {
+        layer.classList.add('pdf-text-layer');
+        host.append(layer);
+      },
+    });
+
+    const renderTextLayer = async () => {
+      try {
+        const viewport = pageProxy.getViewport({ scale: effectiveZoomScale });
+        await textLayer.render({
+          viewport,
+          images: undefined as never,
+          textContentParams: {
+            includeMarkedContent: true,
+            disableNormalization: true,
+          },
+        });
+        if (cancelled) textLayer.cancel();
+      } catch (error: any) {
+        if (!cancelled && error?.name !== 'AbortException') {
+          console.warn(`Page ${pageNumber} text layer render error:`, error);
+        }
+      }
+    };
+
+    renderTextLayer();
+    return () => {
+      cancelled = true;
+      textLayer.cancel();
+      host.replaceChildren();
+    };
+  }, [pageProxy, pageNumber, effectiveZoomScale, isVisibleInViewport, viewerServices]);
+
+  // PDF-native links, notes and form widgets.
+  useEffect(() => {
+    const host = annotationLayerRef.current;
+    if (!pageProxy || !host || !isVisibleInViewport) return;
+    host.replaceChildren();
+    const builder = new AnnotationLayerBuilder({
+      pdfPage: pageProxy,
+      linkService: viewerServices.linkService,
+      renderForms: true,
+      onAppend: (layer: HTMLDivElement) => host.append(layer),
+    });
+    builder.render({ viewport: pageProxy.getViewport({ scale: effectiveZoomScale }) }).catch((error) => {
+      console.warn(`Page ${pageNumber} annotation layer render error:`, error);
+    });
+    return () => {
+      builder.cancel();
+      host.replaceChildren();
+    };
+  }, [pageProxy, pageNumber, effectiveZoomScale, isVisibleInViewport, viewerServices]);
 
   // Canvas rendering & aggressive memory recycling logic
   useEffect(() => {
@@ -214,7 +386,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`relative flex items-center justify-center ${fitMode ? 'my-0' : 'my-4'} transition-all duration-150 select-none`}
+      className={`relative flex items-center justify-center ${fitMode ? 'my-0' : 'my-4'} transition-all duration-150`}
       style={{
         width: `${containerWidth}px`,
         height: `${containerHeight}px`,
@@ -243,12 +415,63 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         >
           <canvas
             ref={canvasRef}
-            className="block w-full h-full"
+            className="block w-full h-full select-none"
             style={{
               width: `${fullPageWidth}px`,
               height: `${fullPageHeight}px`,
             }}
           />
+          <div className="absolute inset-0 z-10 pointer-events-none" aria-hidden="true">
+            {highlights.flatMap((highlight) =>
+              highlight.rects.map((rect, index) => (
+                <span
+                  key={`${highlight.id}-${index}`}
+                  title={highlight.text}
+                  className="absolute bg-amber-300/45 mix-blend-multiply dark:mix-blend-screen"
+                  style={{
+                    left: rect.x * effectiveZoomScale,
+                    top: rect.y * effectiveZoomScale,
+                    width: rect.width * effectiveZoomScale,
+                    height: rect.height * effectiveZoomScale,
+                  }}
+                />
+              ))
+            )}
+          </div>
+          <div className="absolute inset-0 z-[15] pointer-events-none" aria-hidden="true">
+            {selectionRects.map((rect, index) => (
+              <span
+                key={index}
+                className="absolute bg-blue-500/35 mix-blend-multiply dark:mix-blend-screen"
+                style={{
+                  left: rect.x * effectiveZoomScale,
+                  top: rect.y * effectiveZoomScale,
+                  width: rect.width * effectiveZoomScale,
+                  height: rect.height * effectiveZoomScale,
+                }}
+              />
+            ))}
+          </div>
+          <div
+            ref={textLayerRef}
+            onMouseUp={() => requestAnimationFrame(handleTextSelection)}
+            className="absolute inset-0 z-20"
+          />
+          <div ref={annotationLayerRef} className="absolute inset-0 z-30 pointer-events-none" />
+          {pendingHighlight && (
+            <button
+              type="button"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={addPendingHighlight}
+              className="absolute z-40 rounded-sm bg-black px-2 py-1 text-[10px] font-bold text-white shadow-lg hover:bg-gray-800 dark:bg-white dark:text-black dark:hover:bg-gray-200"
+              style={{
+                left: pendingHighlight.x * effectiveZoomScale,
+                top: pendingHighlight.y * effectiveZoomScale + 4,
+              }}
+            >
+              高亮
+            </button>
+          )}
         </div>
 
         {/* Loading Skeleton Placeholder when rendering */}

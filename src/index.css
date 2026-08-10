@@ -23,5 +23,69 @@ body {
   margin: 0;
   padding: 0;
   overflow: hidden;
+}
+
+/* PDF.js selectable text layer. It sits above the supersampled canvas while
+   retaining CSS/PDF coordinates, so selection stays aligned at any DPR. */
+.pdf-text-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  transform-origin: 0 0;
+  text-size-adjust: none;
+  forced-color-adjust: none;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
+.pdf-text-layer :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  -webkit-user-select: text !important;
+  user-select: text !important;
+}
+
+.pdf-text-layer {
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+
+.pdf-text-layer > :not(.markedContent),
+.pdf-text-layer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.pdf-text-layer .markedContent {
+  display: contents;
+}
+
+.pdf-text-layer ::selection {
+  color: transparent !important;
+  background: rgb(59 130 246 / 0.38) !important;
+}
+
+.pdf-text-layer .endOfContent {
+  position: absolute;
+  display: block;
+  inset: 100% 0 0;
+  cursor: default;
   user-select: none;
+}
+
+.pdf-text-layer.selecting .endOfContent {
+  top: 0;
 }

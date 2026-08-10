@@ -284,7 +284,7 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
       ref={containerRef}
       onWheel={handleWheel}
       className={`relative flex-1 w-full h-full ${
-        viewMode === 'single' ? 'overflow-hidden flex items-center justify-center p-0 select-none' : 'overflow-y-auto overflow-x-auto flex flex-col items-center py-6 px-4 custom-scrollbar'
+        viewMode === 'single' ? 'overflow-hidden flex items-center justify-center p-0' : 'overflow-y-auto overflow-x-auto flex flex-col items-center py-6 px-4 custom-scrollbar'
       } transition-colors duration-200 ${getContainerBg()}`}
     >
       {viewMode === 'single' ? (

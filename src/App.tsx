@@ -266,6 +266,7 @@ export default function App() {
 
   // Drag and Drop Events
   const handleDragOver = (e: React.DragEvent) => {
+    if (!Array.from(e.dataTransfer.types).includes('Files')) return;
     e.preventDefault();
     setIsDraggingOver(true);
   };
@@ -275,6 +276,7 @@ export default function App() {
   };
 
   const handleDrop = (e: React.DragEvent) => {
+    if (!Array.from(e.dataTransfer.types).includes('Files')) return;
     e.preventDefault();
     setIsDraggingOver(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
