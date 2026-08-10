@@ -55,6 +55,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   const annotationLayerRef = useRef<HTMLDivElement>(null);
+  const selectionAnchorRef = useRef<{ node: Node; offset: number } | null>(null);
   const [pageProxy, setPageProxy] = useState<PDFPageProxy | null>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>({ width: 600, height: 800 });
   const [isRendering, setIsRendering] = useState(false);
@@ -112,6 +113,95 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       y: lastRect.y + lastRect.height,
       rects,
     });
+  };
+
+  const getCaretPosition = (x: number, y: number, target?: EventTarget | null) => {
+    const targetSpan = target instanceof Element
+      ? target.closest<HTMLElement>('.pdf-text-layer span')
+      : null;
+    const textNode = targetSpan?.firstChild;
+    if (targetSpan && textNode?.nodeType === Node.TEXT_NODE) {
+      const rect = targetSpan.getBoundingClientRect();
+      const textLength = textNode.textContent?.length ?? 0;
+      const ratio = rect.width > 0 ? Math.max(0, Math.min(1, (x - rect.left) / rect.width)) : 0;
+      return { node: textNode, offset: Math.round(ratio * textLength) };
+    }
+
+    const caretPosition = document.caretPositionFromPoint?.(x, y);
+    if (caretPosition) {
+      return { node: caretPosition.offsetNode, offset: caretPosition.offset };
+    }
+    const caretRange = (document as Document & {
+      caretRangeFromPoint?: (clientX: number, clientY: number) => Range | null;
+    }).caretRangeFromPoint?.(x, y);
+    return caretRange
+      ? { node: caretRange.startContainer, offset: caretRange.startOffset }
+      : null;
+  };
+
+  const handleTextPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0) return;
+    const hitTarget = document.elementFromPoint(event.clientX, event.clientY);
+    const caret = getCaretPosition(event.clientX, event.clientY, hitTarget);
+    if (caret && textLayerRef.current?.contains(caret.node)) {
+      event.preventDefault();
+      document.getSelection()?.removeAllRanges();
+      setSelectionRects([]);
+      setPendingHighlight(null);
+      selectionAnchorRef.current = caret;
+    }
+  };
+
+  const handleTextPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const anchor = selectionAnchorRef.current;
+    if (!anchor || (event.buttons & 1) === 0) return;
+    const hitTarget = document.elementFromPoint(event.clientX, event.clientY);
+    const focus = getCaretPosition(event.clientX, event.clientY, hitTarget);
+    if (
+      !focus ||
+      !focus.node.textContent ||
+      !textLayerRef.current?.contains(focus.node) ||
+      focus.node.parentElement?.closest('.endOfContent')
+    ) return;
+
+    const anchorRange = document.createRange();
+    anchorRange.setStart(anchor.node, anchor.offset);
+    anchorRange.collapse(true);
+    const focusRange = document.createRange();
+    focusRange.setStart(focus.node, focus.offset);
+    focusRange.collapse(true);
+
+    const range = document.createRange();
+    if (anchorRange.compareBoundaryPoints(Range.START_TO_START, focusRange) <= 0) {
+      range.setStart(anchor.node, anchor.offset);
+      range.setEnd(focus.node, focus.offset);
+    } else {
+      range.setStart(focus.node, focus.offset);
+      range.setEnd(anchor.node, anchor.offset);
+    }
+
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    event.preventDefault();
+  };
+
+  const handleTextPointerUp = () => {
+    selectionAnchorRef.current = null;
+    requestAnimationFrame(handleTextSelection);
+  };
+
+  const handleTextDoubleClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const hitTarget = document.elementFromPoint(event.clientX, event.clientY);
+    const targetSpan = hitTarget?.closest?.('.pdf-text-layer span');
+    const textNode = targetSpan?.firstChild;
+    if (!textNode || textNode.nodeType !== Node.TEXT_NODE) return;
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    const selection = document.getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+    requestAnimationFrame(handleTextSelection);
   };
 
   useEffect(() => {
@@ -454,8 +544,12 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
           </div>
           <div
             ref={textLayerRef}
-            onMouseUp={() => requestAnimationFrame(handleTextSelection)}
-            className="absolute inset-0 z-20"
+            onPointerDown={handleTextPointerDown}
+            onPointerMove={handleTextPointerMove}
+            onPointerUp={handleTextPointerUp}
+            onPointerCancel={() => { selectionAnchorRef.current = null; }}
+            onDoubleClick={handleTextDoubleClick}
+            className="absolute inset-0 z-20 cursor-text select-text"
           />
           <div ref={annotationLayerRef} className="absolute inset-0 z-30 pointer-events-none" />
           {pendingHighlight && (
