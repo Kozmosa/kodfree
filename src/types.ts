@@ -12,6 +12,7 @@ export interface CropSettings {
 
 export type ViewMode = 'continuous' | 'single' | 'dual';
 export type ReadingTheme = 'light' | 'dark' | 'sepia' | 'invert'; // invert is great for scanned documents in dark room
+export type RenderQualityMode = 'auto' | 'standard' | 'clear' | 'ultra';
 
 export interface PageDimension {
   pageNumber: number;

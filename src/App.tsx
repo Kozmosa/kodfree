@@ -7,6 +7,7 @@ import {
   ViewMode,
   PerformanceStats,
   SampleDoc,
+  RenderQualityMode,
 } from './types';
 import { loadPdfDocument } from './utils/pdfWorker';
 import {
@@ -36,12 +37,22 @@ export default function App() {
   // Reading Preferences
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [zoomScale, setZoomScale] = useState<number>(1.15);
+  const [effectiveZoomScale, setEffectiveZoomScale] = useState<number>(1.15);
   const [cropSettings, setCropSettings] = useState<CropSettings>(defaultCropSettings);
   const [readingTheme, setReadingTheme] = useState<ReadingTheme>('light');
   const [viewMode, setViewMode] = useState<ViewMode>('continuous');
   const [isCropEditMode, setIsCropEditMode] = useState<boolean>(false);
-  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  // Sidebar is closed by default so the reading viewport gets maximum width
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isAutoCropLoading, setIsAutoCropLoading] = useState<boolean>(false);
+  const [renderQuality, setRenderQuality] = useState<RenderQualityMode>(() => {
+    const saved = localStorage.getItem('paperfocus-render-quality');
+    return saved === 'standard' || saved === 'clear' || saved === 'ultra' ? saved : 'auto';
+  });
+
+  useEffect(() => {
+    localStorage.setItem('paperfocus-render-quality', renderQuality);
+  }, [renderQuality]);
 
   // Zen Mode State
   const [isZenMode, setIsZenMode] = useState<boolean>(false);
@@ -295,6 +306,7 @@ export default function App() {
           currentPage={currentPage}
           totalPages={totalPages}
           zoomScale={zoomScale}
+          effectiveZoomScale={effectiveZoomScale}
           cropSettings={cropSettings}
           readingTheme={readingTheme}
           viewMode={viewMode}
@@ -327,12 +339,14 @@ export default function App() {
           currentPage={currentPage}
           cropSettings={cropSettings}
           perfStats={perfStats}
+          renderQuality={renderQuality}
           currentDocId={docId}
           isAutoCropLoading={isAutoCropLoading}
           onPageSelect={setCurrentPage}
           onCropChange={handleCropChange}
           onAutoCropTrigger={handleAutoCropTrigger}
           onResetCrop={handleResetCrop}
+          onRenderQualityChange={setRenderQuality}
           onSampleSelect={handleSampleSelect}
           onUrlLoad={handleUrlLoad}
         />
@@ -375,9 +389,11 @@ export default function App() {
               readingTheme={readingTheme}
               viewMode={viewMode}
               isCropEditMode={isCropEditMode}
+              renderQuality={renderQuality}
               onPageChange={setCurrentPage}
               onCropChange={handleCropChange}
               onStatsUpdate={(newStats) => setPerfStats((prev) => ({ ...prev, ...newStats }))}
+              onEffectiveZoomChange={setEffectiveZoomScale}
             />
           ) : null}
 

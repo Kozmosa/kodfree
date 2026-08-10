@@ -9,13 +9,15 @@ interface PageCanvasProps {
   cropSettings: CropSettings;
   readingTheme: ReadingTheme;
   isVisibleInViewport: boolean;
-  onPageRendered?: (pageNumber: number, renderTimeMs: number) => void;
+  onPageRendered?: (pageNumber: number, renderTimeMs: number, memoryMb: number, dpr: number) => void;
   onPageUnmounted?: (pageNumber: number) => void;
   isCropEditMode?: boolean;
   onCropChange?: (newCrop: Partial<CropSettings>) => void;
-  fitMode?: boolean;
+  fitMode?: boolean | 'width';
   fitContainerWidth?: number;
   fitContainerHeight?: number;
+  renderDpr?: number;
+  onEffectiveZoomChange?: (scale: number) => void;
 }
 
 export const PageCanvas: React.FC<PageCanvasProps> = ({
@@ -29,9 +31,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   onPageUnmounted,
   isCropEditMode = false,
   onCropChange,
-  fitMode = false,
+  fitMode,
   fitContainerWidth,
   fitContainerHeight,
+  renderDpr = 1.5,
+  onEffectiveZoomChange,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -80,24 +84,41 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     };
   }, [pdfDoc, pageNumber]);
 
-  // Calculate auto-fit zoom scale if fitMode is enabled
+  // Calculate auto-fit zoom scale if fitMode is enabled.
+  // fitMode=true fits within both container width & height (single page view);
+  // fitMode='width' fits the viewport width only (continuous scroll view).
   const effectiveZoomScale = useMemo(() => {
-    if (!fitMode || !fitContainerWidth || !fitContainerHeight || !dimensions.width || !dimensions.height) {
+    if (
+      !fitMode ||
+      !fitContainerWidth ||
+      (fitMode === true && !fitContainerHeight) ||
+      !dimensions.width ||
+      !dimensions.height
+    ) {
       return zoomScale;
     }
     const cropWPct = Math.max(10, 100 - activeCrop.left - activeCrop.right);
     const cropHPct = Math.max(10, 100 - activeCrop.top - activeCrop.bottom);
-    
+
     const croppedW = (dimensions.width * cropWPct) / 100;
     const croppedH = (dimensions.height * cropHPct) / 100;
-    
-    // Account for margins/padding so the entire page fits completely in screen
+
+    // Account for a small inset so the fitted page never touches the viewport edge.
     const availW = Math.max(100, fitContainerWidth - 8);
-    const availH = Math.max(100, fitContainerHeight);
-    
-    const fitScale = Math.min(availW / croppedW, availH / croppedH);
+    if (fitMode === true) {
+      const availH = Math.max(100, (fitContainerHeight as number) - 8);
+      // Single-page mode is a true "fit page" view. Applying the global zoom
+      // multiplier here shrinks an already fitted page a second time.
+      return Math.min(availW / croppedW, availH / croppedH);
+    }
+
+    const fitScale = availW / croppedW;
     return fitScale * (zoomScale / 1.15);
   }, [fitMode, fitContainerWidth, fitContainerHeight, dimensions, activeCrop, zoomScale]);
+
+  useEffect(() => {
+    onEffectiveZoomChange?.(effectiveZoomScale);
+  }, [effectiveZoomScale, onEffectiveZoomChange]);
 
   // Canvas rendering & aggressive memory recycling logic
   useEffect(() => {
@@ -112,8 +133,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: false });
 
       if (ctx) {
-        // Cap DPR at 1.5 to prevent memory explosion on 4K/Retina displays
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        // Supersample above the CSS display size. The parent viewer dynamically
+        // adjusts this multiplier to stay within the shared memory budget.
+        const dpr = renderDpr;
         const scaledViewport = pageProxy.getViewport({ scale: effectiveZoomScale * dpr });
 
         canvas.width = Math.floor(scaledViewport.width);
@@ -129,7 +151,8 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
             setIsRendering(false);
             setIsRendered(true);
             const renderTime = performance.now() - startTime;
-            if (onPageRendered) onPageRendered(pageNumber, renderTime);
+            const memoryMb = (canvas.width * canvas.height * 4) / (1024 * 1024);
+            if (onPageRendered) onPageRendered(pageNumber, renderTime, memoryMb, dpr);
           })
           .catch((err: any) => {
             if (err?.name !== 'RenderingCancelledException') {
@@ -159,7 +182,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         renderTask.cancel();
       }
     };
-  }, [pageProxy, isVisibleInViewport, effectiveZoomScale, pageNumber]);
+  }, [pageProxy, isVisibleInViewport, effectiveZoomScale, pageNumber, renderDpr]);
 
   // Math for Visual Crop Clipping via CSS
   // Container aspect box width and height after cropping

@@ -5,6 +5,7 @@ import {
   ReadingProgress,
   PerformanceStats,
   SampleDoc,
+  RenderQualityMode,
 } from '../types';
 import {
   Crop,
@@ -32,12 +33,14 @@ interface SidebarProps {
   currentPage: number;
   cropSettings: CropSettings;
   perfStats: PerformanceStats;
+  renderQuality: RenderQualityMode;
   currentDocId: string;
   isAutoCropLoading: boolean;
   onPageSelect: (page: number) => void;
   onCropChange: (newCrop: Partial<CropSettings>) => void;
   onAutoCropTrigger: () => void;
   onResetCrop: () => void;
+  onRenderQualityChange: (quality: RenderQualityMode) => void;
   onLoadSavedDoc?: (docId: string) => void;
   onSampleSelect?: (sample: SampleDoc) => void;
   onUrlLoad?: (url: string) => void;
@@ -50,12 +53,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
   currentPage,
   cropSettings,
   perfStats,
+  renderQuality,
   currentDocId,
   isAutoCropLoading,
   onPageSelect,
   onCropChange,
   onAutoCropTrigger,
   onResetCrop,
+  onRenderQualityChange,
   onLoadSavedDoc,
   onSampleSelect,
   onUrlLoad,
@@ -73,7 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   if (!isOpen) return null;
 
   return (
-    <aside className="w-80 h-[calc(100vh-49px)] bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col z-20 text-gray-900 dark:text-gray-100 shrink-0">
+    <aside className="w-80 h-full min-h-0 bg-white dark:bg-gray-900 border-r border-gray-200 dark:border-gray-800 flex flex-col z-20 text-gray-900 dark:text-gray-100 shrink-0">
       {/* Sidebar Navigation Tabs */}
       <div className="flex border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 p-1 gap-1">
         <button
@@ -134,7 +139,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       </div>
 
       {/* Tab Content Container */}
-      <div className="flex-1 overflow-y-auto p-4 custom-scrollbar space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto p-4 custom-scrollbar space-y-4">
         {activeTab === 'crop' && (
           <div className="space-y-4 text-xs">
             {/* Auto Crop Feature Block */}
@@ -420,11 +425,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                         : 'border-gray-200 dark:border-gray-800 hover:border-gray-400 bg-white dark:bg-gray-800/40 text-gray-700 dark:text-gray-300'
                     }`}
                   >
-                    <div className={`w-full aspect-3/4 rounded-xs flex items-center justify-center font-mono text-xs font-bold border ${
-                      isCurrent ? 'bg-gray-900 text-white border-gray-700' : 'bg-gray-100 dark:bg-gray-800 text-gray-400 border-gray-200 dark:border-gray-700'
-                    }`}>
-                      {pageNum}
-                    </div>
+                    <LazyThumbnail pdfDoc={pdfDoc} pageNumber={pageNum} isCurrent={isCurrent} />
                     <span className="mt-1 font-mono text-[10px] uppercase tracking-wider">
                       第 {pageNum} 页
                     </span>
@@ -507,6 +508,66 @@ export const Sidebar: React.FC<SidebarProps> = ({
         {/* Memory & Performance Tab */}
         {activeTab === 'perf' && (
           <div className="space-y-3 text-xs">
+            <div className="p-3 bg-gray-50 dark:bg-gray-800/40 rounded-sm border border-gray-200 dark:border-gray-700 space-y-3">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <span className="font-bold text-gray-900 dark:text-gray-100 block text-[10px] uppercase tracking-widest">
+                    清晰度 / 性能
+                  </span>
+                  <p className="mt-1 text-[10px] leading-relaxed text-gray-500 dark:text-gray-400">
+                    优先超采样；预计显存超过 100MB 时自动降低倍率。
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-xs bg-black px-1.5 py-0.5 font-mono text-[9px] font-bold text-white dark:bg-white dark:text-black">
+                  {perfStats.dprUsed || 1.5}× DPR
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-1.5">
+                {([
+                  ['auto', '自动', '最高 2.5×'],
+                  ['standard', '标准', '最高 1.5×'],
+                  ['clear', '清晰', '最高 2×'],
+                  ['ultra', '超清', '最高 2.5×'],
+                ] as const).map(([value, label, hint]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => onRenderQualityChange(value)}
+                    className={`min-h-11 rounded-sm border p-2 text-left transition-colors ${
+                      renderQuality === value
+                        ? 'border-black bg-black text-white dark:border-white dark:bg-white dark:text-black'
+                        : 'border-gray-200 bg-white text-gray-700 hover:border-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300'
+                    }`}
+                  >
+                    <span className="block text-[11px] font-bold">{label}</span>
+                    <span className={`block font-mono text-[9px] ${renderQuality === value ? 'opacity-70' : 'text-gray-400'}`}>
+                      {hint}
+                    </span>
+                  </button>
+                ))}
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex justify-between font-mono text-[9px] text-gray-500 dark:text-gray-400">
+                  <span>显存预算</span>
+                  <span>{Math.min(100, perfStats.estimatedVramMb || 0)} / 100 MB</span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
+                  <div
+                    className={`h-full rounded-full transition-transform ${
+                      perfStats.estimatedVramMb >= 90 ? 'bg-amber-500' : 'bg-emerald-500'
+                    }`}
+                    style={{
+                      width: '100%',
+                      transform: `scaleX(${Math.min(100, perfStats.estimatedVramMb || 0) / 100})`,
+                      transformOrigin: 'left',
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="p-3 bg-black text-white rounded-sm space-y-3 font-mono shadow-md border border-gray-800">
               <div className="flex items-center justify-between border-b border-gray-800 pb-2">
                 <span className="text-emerald-400 font-bold uppercase tracking-widest text-[10px] flex items-center gap-1.5">
@@ -534,22 +595,102 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="text-gray-400">平均渲染帧延迟:</span>
                   <span className="text-white font-bold">{perfStats.avgRenderTimeMs || 0} ms</span>
                 </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-400">当前超采样倍率:</span>
+                  <span className="text-emerald-400 font-bold">{perfStats.dprUsed || 1.5}×</span>
+                </div>
               </div>
             </div>
 
-            <div className="space-y-2 p-3 bg-gray-50 dark:bg-gray-800/40 rounded-sm border border-gray-200 dark:border-gray-800">
-              <span className="font-bold text-gray-900 dark:text-gray-100 block text-[10px] uppercase tracking-widest">
-                核心架构技术亮点
-              </span>
-              <ul className="space-y-1.5 text-[11px] text-gray-600 dark:text-gray-400 list-disc list-inside leading-relaxed font-sans">
-                <li><strong>Canvas 即时销毁回收</strong>：划出视口时强制设置 <code className="text-black dark:text-white font-mono">canvas.width = 0</code> 释放 GPU 显存。</li>
-                <li><strong>DPR 动态上限</strong>：限制高清屏下的最大像素纹理大小，防止大长图内存爆满。</li>
-                <li><strong>零消耗视觉切边</strong>：利用 CSS ViewBox Transform 偏移，切边微调无需重新重绘渲染 Canvas。</li>
-              </ul>
-            </div>
           </div>
         )}
       </div>
     </aside>
+  );
+};
+
+interface LazyThumbnailProps {
+  pdfDoc: PDFDocumentProxy | null;
+  pageNumber: number;
+  isCurrent: boolean;
+}
+
+const LazyThumbnail: React.FC<LazyThumbnailProps> = ({ pdfDoc, pageNumber, isCurrent }) => {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [isVisible, setIsVisible] = useState(false);
+  const [isRendered, setIsRendered] = useState(false);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsVisible(entry.isIntersecting),
+      { rootMargin: '180px 0px' }
+    );
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!pdfDoc || !canvas || !isVisible) {
+      if (canvas && !isVisible) {
+        canvas.width = 0;
+        canvas.height = 0;
+        setIsRendered(false);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    let renderTask: ReturnType<Awaited<ReturnType<typeof pdfDoc.getPage>>['render']> | null = null;
+
+    pdfDoc.getPage(pageNumber).then((page) => {
+      if (cancelled || !canvasRef.current) return;
+      const baseViewport = page.getViewport({ scale: 1 });
+      const cssWidth = Math.max(120, hostRef.current?.clientWidth || 140);
+      const scale = cssWidth / baseViewport.width;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const viewport = page.getViewport({ scale: scale * dpr });
+      const targetCanvas = canvasRef.current;
+      const context = targetCanvas.getContext('2d', { alpha: false });
+      if (!context) return;
+
+      targetCanvas.width = Math.floor(viewport.width);
+      targetCanvas.height = Math.floor(viewport.height);
+      renderTask = page.render({ canvasContext: context, viewport });
+      renderTask.promise.then(() => {
+        if (!cancelled) setIsRendered(true);
+      }).catch((error) => {
+        if (error?.name !== 'RenderingCancelledException') {
+          console.warn(`Thumbnail ${pageNumber} render failed:`, error);
+        }
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      renderTask?.cancel();
+    };
+  }, [pdfDoc, pageNumber, isVisible]);
+
+  return (
+    <div
+      ref={hostRef}
+      className={`relative w-full aspect-3/4 overflow-hidden rounded-xs border bg-gray-100 dark:bg-gray-800 ${
+        isCurrent ? 'border-gray-700' : 'border-gray-200 dark:border-gray-700'
+      }`}
+    >
+      <canvas ref={canvasRef} className="block h-full w-full object-contain" />
+      {!isRendered && (
+        <span className={`absolute inset-0 flex items-center justify-center font-mono text-xs font-bold ${
+          isCurrent ? 'text-white' : 'text-gray-400'
+        }`}>
+          {pageNumber}
+        </span>
+      )}
+    </div>
   );
 };

@@ -5,6 +5,7 @@ import {
   ZoomIn,
   ZoomOut,
   Maximize2,
+  Minimize2,
   BookOpen,
   Eye,
   Sliders,
@@ -26,6 +27,7 @@ interface HeaderProps {
   currentPage: number;
   totalPages: number;
   zoomScale: number;
+  effectiveZoomScale?: number;
   cropSettings: CropSettings;
   readingTheme: ReadingTheme;
   viewMode: ViewMode;
@@ -53,6 +55,7 @@ export const Header: React.FC<HeaderProps> = ({
   currentPage,
   totalPages,
   zoomScale,
+  effectiveZoomScale,
   cropSettings,
   readingTheme,
   viewMode,
@@ -89,12 +92,12 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 flex items-center justify-between px-4 py-2.5 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 shrink-0">
+    <header className="sticky top-0 z-30 flex items-center gap-1.5 lg:gap-3 px-2 lg:px-4 py-2.5 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 shrink-0 overflow-hidden">
       {/* Left Section: Sidebar Toggle, PaperFocus Brand & File Upload */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-1 min-w-0 items-center gap-1.5 lg:gap-3">
         <button
           onClick={onToggleSidebar}
-          className={`p-2 rounded-sm transition-colors ${
+          className={`p-2 rounded-sm transition-colors shrink-0 ${
             isSidebarOpen
               ? 'bg-black text-white dark:bg-white dark:text-black'
               : 'hover:bg-gray-100 dark:hover:bg-gray-800 text-gray-600 dark:text-gray-300 border border-gray-200 dark:border-gray-700'
@@ -105,13 +108,13 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* PaperFocus Brand Title */}
-        <div className="hidden sm:flex flex-col max-w-[200px] md:max-w-[240px]">
+        <div className="hidden sm:flex flex-1 min-w-0 max-w-[240px] flex-col">
           <span className="text-xs font-bold tracking-tight uppercase truncate text-gray-900 dark:text-gray-100" title={docName}>
             {docName || 'PAPERFOCUS PDF'}
           </span>
         </div>
 
-        <div className="h-4 w-[1px] bg-gray-200 dark:bg-gray-800 mx-1 hidden sm:block" />
+        <div className="h-4 w-px shrink-0 bg-gray-200 dark:bg-gray-800 mx-0.5 lg:mx-1 hidden sm:block" />
 
         {/* Memory/VRAM Pill Indicator */}
         <div className="hidden lg:flex items-center gap-2 px-3 py-1 bg-gray-50 dark:bg-gray-800/80 rounded-full border border-gray-200 dark:border-gray-700">
@@ -142,23 +145,27 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Zen Mode Button */}
         <button
           onClick={onToggleZenMode}
-          className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-sm border transition-all ${
+          className={`flex shrink-0 items-center gap-1.5 px-2 lg:px-3 py-1.5 text-xs font-medium rounded-sm border transition-all ${
             isZenMode
               ? 'bg-black text-white dark:bg-white dark:text-black border-black dark:border-white shadow-xs font-bold'
-              : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:bg-gray-50 text-gray-700 dark:text-gray-200'
+              : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-700 dark:text-gray-200'
           }`}
           title="禅模式：沉浸式全屏阅读，鼠标移至顶底边缘时自动悬浮唤出工具栏"
         >
-          <Sparkles className={`w-3.5 h-3.5 ${isZenMode ? 'text-amber-400 dark:text-amber-600' : 'text-amber-500'}`} />
-          <span className="hidden sm:inline uppercase text-[11px] tracking-wider font-bold">
+          {isZenMode ? (
+            <Minimize2 className="w-3.5 h-3.5" />
+          ) : (
+            <Maximize2 className="w-3.5 h-3.5" />
+          )}
+          <span className="hidden lg:inline whitespace-nowrap uppercase text-[11px] tracking-wider font-bold">
             {isZenMode ? '退出禅模式' : '禅模式'}
           </span>
         </button>
       </div>
 
       {/* Middle Section: Page Navigation */}
-      <div className="flex items-center gap-2">
-        <form onSubmit={handlePageInputSubmit} className="flex items-center gap-1.5 font-mono text-xs">
+      <div className="flex shrink-0 items-center gap-1 lg:gap-2">
+        <form onSubmit={handlePageInputSubmit} className="flex shrink-0 items-center gap-0.5 lg:gap-1.5 font-mono text-xs">
           <button
             type="button"
             disabled={currentPage <= 1}
@@ -168,8 +175,8 @@ export const Header: React.FC<HeaderProps> = ({
           >
             ‹
           </button>
-          <div className="flex items-center gap-1.5 bg-gray-100 dark:bg-gray-800 px-3 py-1 rounded-sm border border-gray-200 dark:border-gray-700">
-            <span className="text-gray-400 text-[10px] uppercase font-bold">页码</span>
+          <div className="flex items-center gap-1 lg:gap-1.5 bg-gray-100 dark:bg-gray-800 px-2 lg:px-3 py-1 rounded-sm border border-gray-200 dark:border-gray-700">
+            <span className="hidden xl:inline text-gray-400 text-[10px] uppercase font-bold">页码</span>
             <input
               type="text"
               value={pageInput}
@@ -190,36 +197,36 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         </form>
 
-        <div className="h-4 w-[1px] bg-gray-200 dark:bg-gray-800 mx-1 hidden sm:block" />
+        <div className="h-4 w-px bg-gray-200 dark:bg-gray-800 mx-0.5 lg:mx-1 hidden sm:block" />
 
         {/* View Mode Switcher */}
         <div className="flex items-center bg-gray-100 dark:bg-gray-800/80 p-0.5 rounded-sm text-xs font-medium">
           <button
             onClick={() => onViewModeChange('continuous')}
-            className={`px-2.5 py-1 rounded-xs uppercase tracking-wider text-[10px] font-bold transition-colors ${
+            className={`shrink-0 px-1.5 lg:px-2.5 py-1 rounded-xs whitespace-nowrap uppercase tracking-wider text-[10px] font-bold transition-colors ${
               viewMode === 'continuous'
                 ? 'bg-black text-white dark:bg-white dark:text-black shadow-2xs'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900'
+                : 'text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100'
             }`}
           >
             连续
           </button>
           <button
             onClick={() => onViewModeChange('single')}
-            className={`px-2.5 py-1 rounded-xs uppercase tracking-wider text-[10px] font-bold transition-colors ${
+            className={`shrink-0 px-1.5 lg:px-2.5 py-1 rounded-xs whitespace-nowrap uppercase tracking-wider text-[10px] font-bold transition-colors ${
               viewMode === 'single'
                 ? 'bg-black text-white dark:bg-white dark:text-black shadow-2xs'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900'
+                : 'text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100'
             }`}
           >
             单页
           </button>
           <button
             onClick={() => onViewModeChange('dual')}
-            className={`px-2.5 py-1 rounded-xs uppercase tracking-wider text-[10px] font-bold transition-colors ${
+            className={`shrink-0 px-1.5 lg:px-2.5 py-1 rounded-xs whitespace-nowrap uppercase tracking-wider text-[10px] font-bold transition-colors ${
               viewMode === 'dual'
                 ? 'bg-black text-white dark:bg-white dark:text-black shadow-2xs'
-                : 'text-gray-600 dark:text-gray-400 hover:text-gray-900'
+                : 'text-gray-600 dark:text-gray-400 hover:bg-white dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-gray-100'
             }`}
           >
             双页
@@ -228,7 +235,7 @@ export const Header: React.FC<HeaderProps> = ({
       </div>
 
       {/* Right Section: Visual Cropping Controls, Themes, Zoom */}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-1 lg:gap-2">
         {/* Auto Crop Trigger */}
         <button
           onClick={onAutoCropTrigger}
@@ -271,23 +278,26 @@ export const Header: React.FC<HeaderProps> = ({
           </button>
         )}
 
-        <div className="h-4 w-[1px] bg-gray-200 dark:bg-gray-800 mx-1 hidden sm:block" />
+        <div className="h-4 w-px bg-gray-200 dark:bg-gray-800 mx-0.5 lg:mx-1 hidden sm:block" />
 
         {/* Zoom Controls */}
         <div className="flex items-center bg-gray-100 dark:bg-gray-800 rounded-sm p-0.5 text-xs font-mono border border-gray-200 dark:border-gray-700">
           <button
             onClick={() => onZoomChange(Math.max(0.5, zoomScale - 0.15))}
-            className="px-2 py-1 text-gray-600 dark:text-gray-300 hover:text-black font-bold"
+            className="px-1.5 lg:px-2 py-1 text-gray-600 dark:text-gray-300 hover:text-black font-bold"
             title="缩小"
           >
             -
           </button>
-          <span className="w-11 text-center text-[11px] font-bold text-gray-900 dark:text-gray-100">
-            {Math.round(zoomScale * 100)}%
+          <span
+            className="w-10 lg:w-11 text-center text-[11px] font-bold text-gray-900 dark:text-gray-100"
+            title="PDF 页面相对于原始尺寸的实际显示比例"
+          >
+            {Math.round((effectiveZoomScale ?? zoomScale) * 100)}%
           </span>
           <button
             onClick={() => onZoomChange(Math.min(3.0, zoomScale + 0.15))}
-            className="px-2 py-1 text-gray-600 dark:text-gray-300 hover:text-black font-bold"
+            className="px-1.5 lg:px-2 py-1 text-gray-600 dark:text-gray-300 hover:text-black font-bold"
             title="放大"
           >
             +
