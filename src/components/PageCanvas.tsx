@@ -331,6 +331,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       enablePermissions: false,
       onAppend: (layer: HTMLDivElement) => {
         layer.classList.add('pdf-text-layer');
+        layer.style.setProperty('--total-scale-factor', String(effectiveZoomScale));
         host.append(layer);
       },
     });
@@ -494,7 +495,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
       >
         {/* Inner Canvas Container shifted to crop margins */}
         <div
-          className="absolute transition-transform duration-75"
+          className="absolute isolate transition-transform duration-75"
           style={{
             width: `${fullPageWidth}px`,
             height: `${fullPageHeight}px`,
@@ -505,19 +506,19 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
         >
           <canvas
             ref={canvasRef}
-            className="block w-full h-full select-none"
+            className="relative z-10 block h-full w-full select-none mix-blend-multiply"
             style={{
               width: `${fullPageWidth}px`,
               height: `${fullPageHeight}px`,
             }}
           />
-          <div className="absolute inset-0 z-10 pointer-events-none" aria-hidden="true">
+          <div className="pointer-events-none absolute inset-0 z-0" aria-hidden="true">
             {highlights.flatMap((highlight) =>
               highlight.rects.map((rect, index) => (
                 <span
                   key={`${highlight.id}-${index}`}
                   title={highlight.text}
-                  className="absolute bg-amber-300/45 mix-blend-multiply dark:mix-blend-screen"
+                  className="absolute bg-amber-300/45"
                   style={{
                     left: rect.x * effectiveZoomScale,
                     top: rect.y * effectiveZoomScale,
@@ -528,11 +529,11 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
               ))
             )}
           </div>
-          <div className="absolute inset-0 z-[15] pointer-events-none" aria-hidden="true">
+          <div className="pointer-events-none absolute inset-0 z-[1]" aria-hidden="true">
             {selectionRects.map((rect, index) => (
               <span
                 key={index}
-                className="absolute bg-blue-500/35 mix-blend-multiply dark:mix-blend-screen"
+                className="absolute bg-blue-500/35"
                 style={{
                   left: rect.x * effectiveZoomScale,
                   top: rect.y * effectiveZoomScale,
