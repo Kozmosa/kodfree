@@ -1,0 +1,6 @@
+{
+  "name": "PDF Margin Crop Reader",
+  "description": "High-performance scanned PDF reader with real-time visual margin cropping, virtual scrolling, canvas memory management, and reading progress auto-saving.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
