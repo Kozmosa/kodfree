@@ -99,6 +99,24 @@ $env:DISABLE_HMR='true'
 bun run dev
 ```
 
+## 部署到 GitHub Pages
+
+仓库包含 [`.github/workflows/deploy-pages.yml`](.github/workflows/deploy-pages.yml)。每次代码推送到 `main` 后，GitHub Actions 会自动完成类型检查、生产构建并发布 `dist`。
+
+首次使用时，在 GitHub 仓库中打开：
+
+```text
+Settings → Pages → Build and deployment → Source → GitHub Actions
+```
+
+部署完成后可通过以下地址访问：
+
+```text
+https://kozmosa.github.io/kodfree/
+```
+
+Action 会读取 GitHub Pages 实际的 `base_path`（当前仓库为 `/kodfree/`），本地开发仍保持在 `/`。
+
 ## 项目结构
 
 ```text
