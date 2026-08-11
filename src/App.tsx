@@ -46,12 +46,15 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
   const [isAutoCropLoading, setIsAutoCropLoading] = useState<boolean>(false);
   const [renderQuality, setRenderQuality] = useState<RenderQualityMode>(() => {
-    const saved = localStorage.getItem('paperfocus-render-quality');
+    const saved =
+      localStorage.getItem('kodfree-render-quality') ??
+      localStorage.getItem('paperfocus-render-quality');
     return saved === 'standard' || saved === 'clear' || saved === 'ultra' ? saved : 'auto';
   });
 
   useEffect(() => {
-    localStorage.setItem('paperfocus-render-quality', renderQuality);
+    localStorage.setItem('kodfree-render-quality', renderQuality);
+    localStorage.removeItem('paperfocus-render-quality');
   }, [renderQuality]);
 
   // Zen Mode State

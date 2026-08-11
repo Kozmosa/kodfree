@@ -93,7 +93,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-30 flex items-center gap-1.5 lg:gap-3 px-2 lg:px-4 py-2.5 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 text-gray-900 dark:text-gray-100 shrink-0 overflow-hidden">
-      {/* Left Section: Sidebar Toggle, PaperFocus Brand & File Upload */}
+      {/* Left Section: Sidebar Toggle, kodfree Brand & File Upload */}
       <div className="flex flex-1 min-w-0 items-center gap-1.5 lg:gap-3">
         <button
           onClick={onToggleSidebar}
@@ -107,10 +107,10 @@ export const Header: React.FC<HeaderProps> = ({
           <PanelLeft className="w-4 h-4" />
         </button>
 
-        {/* PaperFocus Brand Title */}
+        {/* kodfree Brand Title */}
         <div className="hidden sm:flex flex-1 min-w-0 max-w-[240px] flex-col">
           <span className="text-xs font-bold tracking-tight uppercase truncate text-gray-900 dark:text-gray-100" title={docName}>
-            {docName || 'PAPERFOCUS PDF'}
+            {docName || 'kodfree'}
           </span>
         </div>
 

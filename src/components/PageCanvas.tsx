@@ -68,16 +68,26 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     y: number;
     rects: UserHighlight['rects'];
   } | null>(null);
-  const highlightStorageKey = `paperfocus-highlights:${pdfDoc.fingerprints?.[0] || 'document'}:${pageNumber}`;
+  const documentFingerprint = pdfDoc.fingerprints?.[0] || 'document';
+  const highlightStorageKey = `kodfree-highlights:${documentFingerprint}:${pageNumber}`;
+  const legacyHighlightStorageKey = `paperfocus-highlights:${documentFingerprint}:${pageNumber}`;
 
   useEffect(() => {
     try {
-      setHighlights(JSON.parse(localStorage.getItem(highlightStorageKey) || '[]'));
+      const storedHighlights =
+        localStorage.getItem(highlightStorageKey) ??
+        localStorage.getItem(legacyHighlightStorageKey) ??
+        '[]';
+      setHighlights(JSON.parse(storedHighlights));
+      if (!localStorage.getItem(highlightStorageKey) && storedHighlights !== '[]') {
+        localStorage.setItem(highlightStorageKey, storedHighlights);
+      }
+      localStorage.removeItem(legacyHighlightStorageKey);
     } catch {
       setHighlights([]);
     }
     setPendingHighlight(null);
-  }, [highlightStorageKey]);
+  }, [highlightStorageKey, legacyHighlightStorageKey]);
 
   const persistHighlights = (next: UserHighlight[]) => {
     setHighlights(next);

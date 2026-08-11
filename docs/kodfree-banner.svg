@@ -1,0 +1,59 @@
+<svg width="1200" height="420" viewBox="0 0 1200 420" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="surface" x1="80" y1="20" x2="1120" y2="400" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#24231F"/>
+      <stop offset="1" stop-color="#11110F"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(870 92) rotate(137) scale(438 310)">
+      <stop stop-color="#D97757" stop-opacity="0.24"/>
+      <stop offset="1" stop-color="#D97757" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#F5F3EC" stroke-opacity="0.045"/>
+    </pattern>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#000000" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="420" rx="28" fill="url(#surface)"/>
+  <rect width="1200" height="420" rx="28" fill="url(#glow)"/>
+  <rect width="1200" height="420" rx="28" fill="url(#grid)"/>
+
+  <g opacity="0.9">
+    <circle cx="70" cy="62" r="5" fill="#D97757"/>
+    <path d="M88 62H206" stroke="#F5F3EC" stroke-opacity="0.22"/>
+    <text x="220" y="68" fill="#F5F3EC" fill-opacity="0.56" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="16" letter-spacing="3">LOCAL-FIRST PDF WORKSPACE</text>
+  </g>
+
+  <text x="68" y="184" fill="#F5F3EC" font-family="Georgia, Times New Roman, serif" font-size="92" font-weight="700" letter-spacing="-4">kodfree</text>
+  <text x="72" y="232" fill="#D8D5CC" font-family="Arial, sans-serif" font-size="22" letter-spacing="0.5">把白边、模糊与显存焦虑，留在画布之外。</text>
+
+  <g font-family="Arial, sans-serif" font-size="14" font-weight="600">
+    <rect x="70" y="286" width="132" height="38" rx="19" fill="#D97757"/>
+    <text x="92" y="310" fill="#141413">SMART CROP</text>
+    <rect x="214" y="286" width="188" height="38" rx="19" fill="#F5F3EC" fill-opacity="0.08" stroke="#F5F3EC" stroke-opacity="0.16"/>
+    <text x="236" y="310" fill="#F5F3EC">SUPERSAMPLED CANVAS</text>
+    <rect x="414" y="286" width="140" height="38" rx="19" fill="#F5F3EC" fill-opacity="0.08" stroke="#F5F3EC" stroke-opacity="0.16"/>
+    <text x="437" y="310" fill="#F5F3EC">TEXT LAYER</text>
+  </g>
+
+  <g filter="url(#shadow)">
+    <rect x="790" y="72" width="264" height="326" rx="8" transform="rotate(6 790 72)" fill="#D9D5C9"/>
+    <rect x="725" y="42" width="284" height="344" rx="8" transform="rotate(-3 725 42)" fill="#F8F6EF"/>
+    <rect x="759" y="84" width="216" height="22" rx="4" transform="rotate(-3 759 84)" fill="#20201D"/>
+    <rect x="759" y="122" width="172" height="8" rx="4" transform="rotate(-3 759 122)" fill="#B8B3A7"/>
+    <rect x="756" y="143" width="204" height="8" rx="4" transform="rotate(-3 756 143)" fill="#B8B3A7"/>
+    <rect x="753" y="176" width="218" height="34" rx="5" transform="rotate(-3 753 176)" fill="#F0C85B" fill-opacity="0.62"/>
+    <g stroke="#747168" stroke-width="5" stroke-linecap="round" opacity="0.72">
+      <path d="M754 236L943 226"/>
+      <path d="M752 258L962 247"/>
+      <path d="M751 280L925 271"/>
+      <path d="M749 302L956 291"/>
+      <path d="M748 324L887 316"/>
+    </g>
+  </g>
+
+  <path d="M1040 55L1119 55L1119 134" stroke="#D97757" stroke-width="3"/>
+  <path d="M1090 105L1119 134L1148 105" stroke="#D97757" stroke-width="3"/>
+</svg>
