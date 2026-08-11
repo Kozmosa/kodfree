@@ -55,6 +55,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
   const annotationLayerRef = useRef<HTMLDivElement>(null);
+  const onPageUnmountedRef = useRef(onPageUnmounted);
   const selectionAnchorRef = useRef<{ node: Node; offset: number } | null>(null);
   const [pageProxy, setPageProxy] = useState<PDFPageProxy | null>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>({ width: 600, height: 800 });
@@ -71,6 +72,10 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   const documentFingerprint = pdfDoc.fingerprints?.[0] || 'document';
   const highlightStorageKey = `kodfree-highlights:${documentFingerprint}:${pageNumber}`;
   const legacyHighlightStorageKey = `paperfocus-highlights:${documentFingerprint}:${pageNumber}`;
+
+  useEffect(() => {
+    onPageUnmountedRef.current = onPageUnmounted;
+  }, [onPageUnmounted]);
 
   useEffect(() => {
     try {
@@ -263,7 +268,9 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   // Load page proxy metadata
   useEffect(() => {
     let isCancelled = false;
+    let loadedPage: PDFPageProxy | null = null;
     pdfDoc.getPage(pageNumber).then((page) => {
+      loadedPage = page;
       if (!isCancelled) {
         setPageProxy(page);
         const unscaledViewport = page.getViewport({ scale: 1.0 });
@@ -275,8 +282,20 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
 
     return () => {
       isCancelled = true;
+      loadedPage?.cleanup();
     };
   }, [pdfDoc, pageNumber]);
+
+  useEffect(() => {
+    return () => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+      }
+      onPageUnmountedRef.current?.(pageNumber);
+    };
+  }, [pageNumber]);
 
   // Calculate auto-fit zoom scale if fitMode is enabled.
   // fitMode=true fits within both container width & height (single page view);
