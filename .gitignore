@@ -4,5 +4,19 @@ dist/
 coverage/
 .DS_Store
 *.log
+*.trace
+*.cpuprofile
+*.heapprofile
+*.heapsnapshot
+*.dmp
+*.pid
+perf.data*
+trace.json
 .env*
 !.env.example
+.reverse/
+
+# Local profiling and browser-test artifacts
+output/performance/
+playwright-report/
+test-results/
