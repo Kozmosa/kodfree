@@ -25,6 +25,7 @@ interface PageCanvasProps {
   fitContainerWidth?: number;
   fitContainerHeight?: number;
   renderDpr?: number;
+  requestRenderSlot?: (pageNumber: number, signal: AbortSignal) => Promise<(() => void) | null>;
   onEffectiveZoomChange?: (scale: number) => void;
 }
 
@@ -49,6 +50,7 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
   fitContainerWidth,
   fitContainerHeight,
   renderDpr = 1.5,
+  requestRenderSlot,
   onEffectiveZoomChange,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -417,42 +419,58 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     if (!pageProxy || !canvasRef.current) return;
 
     let renderTask: any = null;
-    let startTime = performance.now();
+    let releaseSlot: (() => void) | null = null;
+    const abortController = new AbortController();
 
     if (isVisibleInViewport) {
       setIsRendering(true);
-      const canvas = canvasRef.current;
-      const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: false });
+      const render = async () => {
+        releaseSlot = requestRenderSlot
+          ? await requestRenderSlot(pageNumber, abortController.signal)
+          : () => {};
+        if (!releaseSlot || abortController.signal.aborted || !canvasRef.current) {
+          releaseSlot?.();
+          releaseSlot = null;
+          return;
+        }
 
-      if (ctx) {
-        // Supersample above the CSS display size. The parent viewer dynamically
-        // adjusts this multiplier to stay within the shared memory budget.
+        const startTime = performance.now();
+        const canvas = canvasRef.current;
+        const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: false });
+        if (!ctx) {
+          releaseSlot();
+          releaseSlot = null;
+          return;
+        }
+
         const dpr = renderDpr;
         const scaledViewport = pageProxy.getViewport({ scale: effectiveZoomScale * dpr });
-
         canvas.width = Math.floor(scaledViewport.width);
         canvas.height = Math.floor(scaledViewport.height);
+        renderTask = pageProxy.render({ canvasContext: ctx, viewport: scaledViewport });
 
-        renderTask = pageProxy.render({
-          canvasContext: ctx,
-          viewport: scaledViewport,
-        });
-
-        renderTask.promise
-          .then(() => {
+        try {
+          await renderTask.promise;
+          if (!abortController.signal.aborted) {
             setIsRendering(false);
             setIsRendered(true);
             const renderTime = performance.now() - startTime;
             const memoryMb = (canvas.width * canvas.height * 4) / (1024 * 1024);
             if (onPageRendered) onPageRendered(pageNumber, renderTime, memoryMb, dpr);
-          })
-          .catch((err: any) => {
-            if (err?.name !== 'RenderingCancelledException') {
-              console.error(`Page ${pageNumber} render error:`, err);
-            }
+          }
+        } catch (err: any) {
+          if (err?.name !== 'RenderingCancelledException') {
+            console.error(`Page ${pageNumber} render error:`, err);
+          }
+          if (!abortController.signal.aborted) {
             setIsRendering(false);
-          });
-      }
+          }
+        } finally {
+          releaseSlot?.();
+          releaseSlot = null;
+        }
+      };
+      void render();
     } else {
       // Memory Recycling when scrolled out of view!
       if (isRendered) {
@@ -470,11 +488,14 @@ export const PageCanvas: React.FC<PageCanvasProps> = ({
     }
 
     return () => {
+      abortController.abort();
       if (renderTask) {
         renderTask.cancel();
       }
+      releaseSlot?.();
+      releaseSlot = null;
     };
-  }, [pageProxy, isVisibleInViewport, effectiveZoomScale, pageNumber, renderDpr]);
+  }, [pageProxy, isVisibleInViewport, effectiveZoomScale, pageNumber, renderDpr, requestRenderSlot]);
 
   // Math for Visual Crop Clipping via CSS
   // Container aspect box width and height after cropping

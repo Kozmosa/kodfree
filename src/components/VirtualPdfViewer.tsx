@@ -5,6 +5,62 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { CropSettings, ReadingTheme, ViewMode, PerformanceStats, RenderQualityMode } from '../types';
 import { PageCanvas } from './PageCanvas';
 
+type RenderSlotRelease = () => void;
+
+class PageRenderQueue {
+  private active = 0;
+  private limit = 2;
+  private waiting: Array<{
+    priority: number;
+    signal: AbortSignal;
+    resolve: (release: RenderSlotRelease | null) => void;
+    abort: () => void;
+  }> = [];
+
+  setLimit(limit: number) {
+    this.limit = Math.max(1, limit);
+    this.pump();
+  }
+
+  acquire(priority: number, signal: AbortSignal): Promise<RenderSlotRelease | null> {
+    if (signal.aborted) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const item = {
+        priority,
+        signal,
+        resolve,
+        abort: () => {
+          this.waiting = this.waiting.filter((candidate) => candidate !== item);
+          resolve(null);
+        },
+      };
+      signal.addEventListener('abort', item.abort, { once: true });
+      this.waiting.push(item);
+      this.waiting.sort((a, b) => b.priority - a.priority);
+      this.pump();
+    });
+  }
+
+  private pump() {
+    while (this.active < this.limit && this.waiting.length > 0) {
+      const item = this.waiting.shift()!;
+      item.signal.removeEventListener('abort', item.abort);
+      if (item.signal.aborted) {
+        item.resolve(null);
+        continue;
+      }
+      this.active += 1;
+      let released = false;
+      item.resolve(() => {
+        if (released) return;
+        released = true;
+        this.active -= 1;
+        this.pump();
+      });
+    }
+  }
+}
+
 interface VirtualPdfViewerProps {
   pdfDoc: PDFDocumentProxy;
   totalPages: number;
@@ -45,7 +101,12 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
   const renderedPagesSetRef = useRef<Set<number>>(new Set());
   const lastWheelTimeRef = useRef<number>(0);
   const canvasMemoryRef = useRef<Map<number, { memoryMb: number; dpr: number }>>(new Map());
+  const renderQueueRef = useRef(new PageRenderQueue());
   const [renderDpr, setRenderDpr] = useState(2.5);
+  const [committedZoomScale, setCommittedZoomScale] = useState(zoomScale);
+  const [isZoomPreview, setIsZoomPreview] = useState(false);
+  const [isScrolling, setIsScrolling] = useState(false);
+  const scrollEndTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const maxQualityDpr = renderQuality === 'standard' ? 1.5 : renderQuality === 'clear' ? 2 : 2.5;
 
   const getTotalCanvasMemory = (entries: Map<number, { memoryMb: number; dpr: number }>) => {
@@ -61,6 +122,27 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
     // the measured-memory callback will immediately step it down if needed.
     setRenderDpr(maxQualityDpr);
   }, [maxQualityDpr]);
+
+  useEffect(() => {
+    if (zoomScale === committedZoomScale) {
+      setIsZoomPreview(false);
+      return;
+    }
+    setIsZoomPreview(true);
+    const timer = setTimeout(() => {
+      setCommittedZoomScale(zoomScale);
+      setIsZoomPreview(false);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [committedZoomScale, zoomScale]);
+
+  useEffect(() => {
+    renderQueueRef.current.setLimit(isScrolling || isZoomPreview ? 1 : 2);
+  }, [isScrolling, isZoomPreview]);
+
+  useEffect(() => () => {
+    if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
+  }, []);
 
   // ResizeObserver for measuring container dimensions
   useEffect(() => {
@@ -107,11 +189,13 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
     count: virtualRowCount,
     getScrollElement: () => containerRef.current,
     estimateSize: () => {
-      if (viewMode === 'dual') return Math.max(560, containerSize.height * 0.78);
+      if (viewMode === 'dual') {
+        return Math.max(560, 800 * committedZoomScale * 0.85);
+      }
       const availableWidth = Math.max(100, containerSize.width - 40);
-      return availableWidth * (4 / 3) * (zoomScale / 1.15);
+      return availableWidth * (4 / 3) * (committedZoomScale / 1.15);
     },
-    overscan: viewMode === 'dual' ? 1 : 2,
+    overscan: viewMode === 'dual' || isScrolling ? 1 : 2,
     gap: viewMode === 'dual' ? 32 : 24,
   });
 
@@ -152,6 +236,9 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
 
     let rafId: number;
     const handleScroll = () => {
+      setIsScrolling(true);
+      if (scrollEndTimerRef.current) clearTimeout(scrollEndTimerRef.current);
+      scrollEndTimerRef.current = setTimeout(() => setIsScrolling(false), 320);
       cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(updateCurrentPageFromVirtualRows);
     };
@@ -164,6 +251,13 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
       cancelAnimationFrame(rafId);
     };
   }, [updateCurrentPageFromVirtualRows]);
+
+  const requestRenderSlot = useCallback((pageNumber: number, signal: AbortSignal) => {
+    const priority = 1000 - Math.abs(pageNumber - currentPageRef.current);
+    return renderQueueRef.current.acquire(priority, signal);
+  }, []);
+
+  const previewScale = committedZoomScale > 0 ? zoomScale / committedZoomScale : 1;
 
   // Handle page jump explicitly
   const scrollToPage = useCallback((pageNum: number) => {
@@ -188,9 +282,10 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
 
     if (viewModeChanged) {
       isProgrammaticScrollRef.current = true;
+      if (containerRef.current) containerRef.current.scrollTop = 0;
       rowVirtualizer.measure();
       requestAnimationFrame(() => {
-        scrollToPage(currentPage);
+        requestAnimationFrame(() => scrollToPage(currentPage));
       });
       return;
     }
@@ -274,7 +369,7 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
           <PageCanvas
             pdfDoc={pdfDoc}
             pageNumber={currentPage}
-            zoomScale={zoomScale}
+            zoomScale={committedZoomScale}
             cropSettings={cropSettings}
             readingTheme={readingTheme}
             isVisibleInViewport={true}
@@ -286,6 +381,7 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
             fitContainerWidth={containerSize.width}
             fitContainerHeight={containerSize.height}
             renderDpr={renderDpr}
+            requestRenderSlot={requestRenderSlot}
             onEffectiveZoomChange={onEffectiveZoomChange}
           />
 
@@ -328,15 +424,19 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
                 key={`pair_${pairIdx}`}
                 ref={rowVirtualizer.measureElement}
                 data-index={virtualRow.index}
-                className="absolute left-0 top-0 flex w-full flex-row items-center justify-center gap-4 flex-wrap"
+                className="absolute left-0 top-0 w-full"
                 style={{ transform: `translateY(${virtualRow.start}px)` }}
                 data-page-number={pageLeft}
               >
+                <div
+                  className="flex w-full flex-row items-center justify-center gap-4 flex-wrap"
+                  style={{ transform: `scale(${previewScale})`, transformOrigin: 'top center' }}
+                >
                 <div data-page-number={pageLeft}>
                   <PageCanvas
                     pdfDoc={pdfDoc}
                     pageNumber={pageLeft}
-                    zoomScale={zoomScale * 0.85} // slightly smaller for dual view
+                    zoomScale={committedZoomScale * 0.85} // slightly smaller for dual view
                     cropSettings={cropSettings}
                     readingTheme={readingTheme}
                     isVisibleInViewport={true}
@@ -345,6 +445,7 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
                     isCropEditMode={isCropEditMode && currentPage === pageLeft}
                     onCropChange={onCropChange}
                     renderDpr={renderDpr}
+                    requestRenderSlot={requestRenderSlot}
                     onEffectiveZoomChange={pageLeft === currentPage ? onEffectiveZoomChange : undefined}
                   />
                 </div>
@@ -353,7 +454,7 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
                     <PageCanvas
                       pdfDoc={pdfDoc}
                       pageNumber={pageRight}
-                      zoomScale={zoomScale * 0.85}
+                      zoomScale={committedZoomScale * 0.85}
                       cropSettings={cropSettings}
                       readingTheme={readingTheme}
                       isVisibleInViewport={true}
@@ -362,10 +463,12 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
                       isCropEditMode={isCropEditMode && currentPage === pageRight}
                       onCropChange={onCropChange}
                       renderDpr={renderDpr}
+                      requestRenderSlot={requestRenderSlot}
                       onEffectiveZoomChange={pageRight === currentPage ? onEffectiveZoomChange : undefined}
                     />
                   </div>
                 )}
+                </div>
               </div>
             );
           })}
@@ -389,10 +492,11 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
                 className="absolute left-0 top-0 flex w-full justify-center"
                 style={{ transform: `translateY(${virtualRow.start}px)` }}
               >
+                <div style={{ transform: `scale(${previewScale})`, transformOrigin: 'top center' }}>
                 <PageCanvas
                   pdfDoc={pdfDoc}
                   pageNumber={pageNum}
-                  zoomScale={zoomScale}
+                  zoomScale={committedZoomScale}
                   cropSettings={cropSettings}
                   readingTheme={readingTheme}
                   isVisibleInViewport={true}
@@ -403,8 +507,10 @@ export const VirtualPdfViewer: React.FC<VirtualPdfViewerProps> = ({
                   fitMode="width"
                   fitContainerWidth={Math.max(100, containerSize.width - 32)} // px-4 padding = 32px
                   renderDpr={renderDpr}
+                  requestRenderSlot={requestRenderSlot}
                   onEffectiveZoomChange={pageNum === currentPage ? onEffectiveZoomChange : undefined}
                 />
+                </div>
               </div>
             );
           })}
